@@ -7,6 +7,7 @@ $DisplayName = 'Muzo JASU EIS Windows Service'
 $MuzoRoot    = 'C:\Muzo'
 $TargetDir   = Join-Path $MuzoRoot 'Service'
 $ServiceExe  = Join-Path $TargetDir 'MuzoJasuEisWindowsService.exe'
+$EisDir      = Join-Path ${env:ProgramFiles(x86)} 'EIS'   # EIS program folder that receives app.ini
 $LogDir      = "$env:ProgramData\Microsoft\IntuneManagementExtension\Logs"
 # ------------------------------
 
@@ -50,13 +51,12 @@ try {
     # Restart automatically on failure (60 s delay, counter reset after 1 day)
     & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 
-    # Copy app.ini to the EIS program folder (only if EIS is under Program Files - System has write access)
+    # Copy app.ini to the EIS program folder (System has write access; the User-context Runtime install does not)
     $iniSrc = Join-Path $Source 'app.ini'
-    $eisDir = @("${env:ProgramFiles(x86)}\EIS", "$env:ProgramW6432\EIS") | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ((Test-Path $iniSrc) -and $eisDir) {
-        Copy-Item -Path $iniSrc -Destination $eisDir -Force
-        Write-Output "app.ini copied to $eisDir"
-    }
+    if (-not (Test-Path $iniSrc)) { throw "app.ini not found in the package: $iniSrc" }
+    New-Item -ItemType Directory -Path $EisDir -Force | Out-Null   # works also if EIS Runtime is not installed yet
+    Copy-Item -Path $iniSrc -Destination $EisDir -Force
+    Write-Output "app.ini copied to $EisDir"
 
     # Start and verify
     Start-Service -Name $ServiceName
