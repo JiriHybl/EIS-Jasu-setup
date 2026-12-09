@@ -3,10 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 # ---------- SETTINGS ----------
 $MsiFile         = 'EIS-Runtime.msi'
-$IniFile         = 'app.ini'
 $EisProcessNames = @('EIS')
-$EisDirs         = @("$env:LOCALAPPDATA\Programs\EIS", "$env:LOCALAPPDATA\EIS",
-                     "${env:ProgramFiles(x86)}\EIS", "$env:ProgramW6432\EIS")
 $LogDir          = Join-Path $env:LOCALAPPDATA 'EIS-Intune\Logs'   # users cannot write to the IME Logs folder
 # ------------------------------
 
@@ -27,9 +24,7 @@ try {
 
     $step = 'check'
     $msi = Join-Path $Source $MsiFile
-    $ini = Join-Path $Source $IniFile
     if (-not (Test-Path $msi)) { $exitCode = 2; throw "MSI not found: $msi" }
-    if (-not (Test-Path $ini)) { $exitCode = 3; throw "app.ini not found: $ini" }
 
     $step = 'stop'
     Get-Process -Name $EisProcessNames -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -43,20 +38,8 @@ try {
     if ($p.ExitCode -notin 0, 1707, 1641, 3010) { $exitCode = $p.ExitCode; throw "MSI failed ($($p.ExitCode)) - see $msiLog" }
     if ($p.ExitCode -in 1641, 3010) { $exitCode = 3010 }
 
-    $step = 'appini'
-    $eisDir = $EisDirs | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if (-not $eisDir) {
-        $eisDir = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like '*EIS*' -and $_.InstallLocation -and (Test-Path $_.InstallLocation) } |
-            Select-Object -ExpandProperty InstallLocation -First 1
-    }
-    if (-not $eisDir) { $exitCode = 4; throw ('EIS program folder not found in {0} or HKCU Uninstall' -f ($EisDirs -join ', ')) }
-    try {
-        Copy-Item -Path $ini -Destination $eisDir -Force
-        Write-Output "app.ini copied to $eisDir"
-    } catch {
-        Write-Output "WARNING: cannot write to $eisDir as user - app.ini is copied by the EIS Service package (System)."
-    }
+    # app.ini is NOT handled here: the user cannot write to the EIS program folder.
+    # The EIS Service package (System) copies it.
 }
 catch {
     Write-Output ('ERROR in step {0}, line {1}: {2}' -f $step, $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
