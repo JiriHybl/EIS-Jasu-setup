@@ -1,15 +1,9 @@
-# ---------- SETTINGS ----------
-$ProductCode     = '{PUT-PRODUCT-CODE-HERE}'
-$ExpectedIniHash = ''   # optional: (Get-FileHash .\app.ini).Hash - forces re-install when app.ini changes
-$EisDirs         = @("${env:ProgramFiles(x86)}\EIS", "$env:ProgramW6432\EIS")
-# ------------------------------
+<# EIS Runtime - Intune detection script (runs in USER context, 64-bit) #>
+$ProductCode = '{PUT-PRODUCT-CODE-HERE}'
 
-$msiKeys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$ProductCode",
-           "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\$ProductCode"
-$msiInstalled = $msiKeys | Where-Object { Test-Path $_ }
-
-$ini = $EisDirs | ForEach-Object { Join-Path $_ 'app.ini' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-$iniOk = $ini -and (-not $ExpectedIniHash -or (Get-FileHash $ini).Hash -eq $ExpectedIniHash)
-
-if ($msiInstalled -and $iniOk) { Write-Output 'EIS Runtime and app.ini detected'; exit 0 }
+$installer = New-Object -ComObject WindowsInstaller.Installer
+if ($installer.ProductState($ProductCode) -eq 5) {   # 5 = installed (current user or machine)
+    Write-Output 'EIS Runtime detected'
+    exit 0
+}
 exit 1
