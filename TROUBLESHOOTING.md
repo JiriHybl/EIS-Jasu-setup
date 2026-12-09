@@ -18,6 +18,7 @@ Back to the [deployment guide](README.md).
 | Installer type greyed out | Portal quirk | Type any text into Install command first |
 | Exit 1, no transcript | Script never started, or wrong context (User cannot write to the IME Logs folder) | Check `AppWorkload.log` for the PowerShell error and the context; upload the `.ps1` from this repo (not copied from Word) |
 | Exit 1, MSI error in transcript | MSI install failed | Read `EIS-Runtime-msi.log`, search `Return value 3` |
+| Runtime fails, *access denied* to `Program Files (x86)\EIS` | Old Runtime script copied `app.ini` as the user | Use the current `Install-EISRuntime.ps1` (no `app.ini`); `app.ini` comes from the EIS Service package |
 | Service fails to start | Runtime missing, wrong path, missing files | Check service path, runtime state, Application event log |
 | App *Failed* although files exist | Detection mismatch | Run the detection script in the app context (Runtime: as the user, Service: as SYSTEM) and compare |
 
@@ -33,6 +34,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
 
 ## Updates
 
-- **New MSI or app.ini** – update the EIS Runtime content and the product code in its detection/uninstall scripts (a new MSI version usually means a new product code).
+- **New MSI** – update the EIS Runtime content and the product code in its detection/uninstall scripts (a new MSI version usually means a new product code).
+- **New app.ini** – rebuild the EIS Service package (it copies `app.ini`) and redeploy it.
 - **New service binaries** – rebuild the EIS Service package; set `$ExpectedVersion` in its detection script.
 - **Script-only changes** – edit the script directly in the Intune app; no repackaging needed.
