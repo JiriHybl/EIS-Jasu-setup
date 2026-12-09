@@ -70,7 +70,58 @@ IntuneWinAppUtil.exe -c C:\Pkg\EIS-Service\Source -s setup.txt -o C:\Pkg\EIS-Ser
 
 Before uploading, set the product code in `Detect-EISRuntime.ps1` (and optionally in `Uninstall-EISRuntime.ps1`).
 
-## 4. Rollout
+## 4. What the install scripts do
+
+### EIS Runtime – `Install-EISRuntime.ps1`
+
+1. Stops the `EIS` process and, if present, the `MuzoJasuEisWindowsService` service (upgrade scenario).
+2. Installs `EIS-Runtime.msi` per-machine: `msiexec /i EIS-Runtime.msi ALLUSERS=1 /qn /norestart /l*v EIS-Runtime-msi.log`.
+3. Copies `app.ini` to the EIS program folder (`C:\Program Files (x86)\EIS` or `C:\Program Files\EIS`).
+4. Restarts the service if it was running before.
+5. Exits 0 on success, 3010 when the MSI needs a reboot (3010/1641), 1618 when another installation is running (Intune retries), otherwise 1.
+
+### EIS Service – `Install-EISService.ps1`
+
+1. Stops `MuzoJasuEisWindowsService` if it is already running (update scenario).
+2. Creates `C:\Muzo\Service` and copies the content of the package `Service\` folder there (robocopy; exit code 8+ = failure).
+3. Checks that `C:\Muzo\Service\MuzoJasuEisWindowsService.exe` exists.
+4. Registers the service if it does not exist:
+   - Name `MuzoJasuEisWindowsService`, display name *Muzo JASU EIS Windows Service*
+   - Binary path `"C:\Muzo\Service\MuzoJasuEisWindowsService.exe"`
+   - Startup type **Automatic**, runs as **LocalSystem**
+5. If the service already exists with a different path (e.g. a broken path from the old combined app), corrects its `ImagePath`.
+6. Sets recovery options: restart after 60 s on the 1st, 2nd and later failures, reset the failure counter after 1 day.
+7. Starts the service and waits up to 60 s for status **Running**; otherwise exits 1.
+
+Equivalent manual commands (for reference or a quick test on one device, elevated PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Path C:\Muzo\Service -Force | Out-Null
+robocopy .\Service C:\Muzo\Service /E
+New-Service -Name MuzoJasuEisWindowsService -DisplayName 'Muzo JASU EIS Windows Service' -BinaryPathName '"C:\Muzo\Service\MuzoJasuEisWindowsService.exe"' -StartupType Automatic
+sc.exe failure MuzoJasuEisWindowsService reset= 86400 actions= restart/60000/restart/60000/restart/60000
+Start-Service MuzoJasuEisWindowsService
+```
+
+**Uninstall** (`Uninstall-EISService.ps1`): stops the service, deletes it (`sc.exe delete`), removes `C:\Muzo\Service` and removes `C:\Muzo` if empty.
+
+**Detection** (`Detect-EISService.ps1`): the service exists, its binary path is `C:\Muzo\Service\MuzoJasuEisWindowsService.exe` and the file exists; optionally the file version equals `$ExpectedVersion`.
+
+### Test the scripts as SYSTEM before uploading
+
+Intune runs the scripts as SYSTEM in the extracted package folder. To reproduce this on a test device, use [PsExec](https://learn.microsoft.com/sysinternals/downloads/psexec):
+
+```
+psexec -s -i cmd.exe
+rem In the new SYSTEM console:
+cd /d C:\Pkg\EIS-Service\Source
+powershell.exe -ExecutionPolicy Bypass -File C:\Pkg\scripts\EIS-Service\Install-EISService.ps1
+echo %ERRORLEVEL%
+```
+
+`C:\Pkg\scripts` stands for wherever you keep the scripts from this repository. Exit code 0 = success. Install EIS Runtime first (same way, from `C:\Pkg\EIS-Runtime\Source`), then EIS Service.
+
+## 5. Rollout
 
 1. Remove the assignments of the old combined EIS app (keep the app until the pilot passes).
 2. Assign **EIS Service** as Required to a pilot device group – the dependency installs EIS Runtime first.
@@ -78,13 +129,14 @@ Before uploading, set the product code in `Detect-EISRuntime.ps1` (and optionall
 4. Confirm both apps report *Installed* for all pilot devices.
 5. Extend to production groups, then delete the old app.
 
-## 5. Troubleshooting
+## 6. Troubleshooting
 
 | Log | What it shows |
 |---|---|
 | `EIS-Runtime-Install.log` | Runtime script transcript, incl. failing line number |
 | `EIS-Runtime-msi.log` | Verbose Windows Installer log |
-| `EIS-Service-Install.log` | Service script transcript |
+| `EIS-Service-Install.log` | Service script transcript (copy, registration, start) |
+| `EIS-Service-Uninstall.log` | Service uninstall transcript |
 | `AppWorkload.log` | Intune agent view: download, detection, exit codes |
 
 | Symptom | Likely cause | Action |
@@ -103,7 +155,7 @@ Get-CimInstance Win32_Service -Filter "Name='MuzoJasuEisWindowsService'" | Selec
 Test-Path "${env:ProgramFiles(x86)}\EIS\app.ini"
 ```
 
-## 6. Updates
+## 7. Updates
 
 - **New MSI or app.ini** – update the EIS Runtime content; set `$ExpectedIniHash` in the detection script so changed `app.ini` triggers a reinstall.
 - **New service binaries** – rebuild the EIS Service package; set `$ExpectedVersion` in its detection script.
