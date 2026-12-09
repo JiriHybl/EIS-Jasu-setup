@@ -4,8 +4,8 @@ Deploys the Muzo JASU EIS application with Microsoft Intune as **two Win32 apps*
 
 | Package | Contents | Purpose | Install behavior | Depends on |
 |---|---|---|---|---|
-| **EIS Runtime** | `EIS-Runtime.msi`, `app.ini` | Per-user MSI install + `app.ini` copied to the EIS program folder | **User** (the MSI cannot run as System) | – |
-| **EIS Service** | `Service\` folder (`MuzoJasuEisWindowsService.exe` + files), optional `app.ini` | Copies binaries to `C:\Muzo\Service`, registers and starts the service; copies `app.ini` to Program Files if EIS is installed there | System | – (assigned separately) |
+| **EIS Runtime** | `EIS-Runtime.msi`, `setup.txt` | Per-user MSI install only | **User** (the MSI cannot run as System) | – |
+| **EIS Service** | `Service\` folder (`MuzoJasuEisWindowsService.exe` + files), `app.ini` | Copies binaries to `C:\Muzo\Service`, registers and starts the service; copies `app.ini` to `C:\Program Files (x86)\EIS` | System | – (assigned separately) |
 
 Logs:
 
@@ -38,20 +38,20 @@ Keep the scripts **outside** the `Source` folders – with the *PowerShell scrip
 ```
 C:\Pkg\
 ├── EIS-Runtime\
-│   ├── Source\          EIS-Runtime.msi, app.ini
+│   ├── Source\          EIS-Runtime.msi, setup.txt (empty placeholder)
 │   └── Out\
 └── EIS-Service\
-    ├── Source\          setup.txt (empty placeholder), app.ini (optional, see 4.)
+    ├── Source\          setup.txt (empty placeholder), app.ini
     │   └── Service\     MuzoJasuEisWindowsService.exe + all its files
     └── Out\
 ```
 
 ## 2. Build the .intunewin packages
 
-For EIS Service, point `-s` at a file that is **not** an MSI so *Install behavior* can be set to System. For EIS Runtime the setup file does not matter: the MSI is per-user and the app must run as **User** anyway.
+Point `-s` at the empty `setup.txt` in both packages. For EIS Service this is required (an MSI setup file locks *Install behavior*, so System could not be selected).
 
 ```
-IntuneWinAppUtil.exe -c C:\Pkg\EIS-Runtime\Source -s app.ini   -o C:\Pkg\EIS-Runtime\Out
+IntuneWinAppUtil.exe -c C:\Pkg\EIS-Runtime\Source -s setup.txt -o C:\Pkg\EIS-Runtime\Out
 IntuneWinAppUtil.exe -c C:\Pkg\EIS-Service\Source -s setup.txt -o C:\Pkg\EIS-Service\Out
 ```
 
@@ -82,10 +82,10 @@ Before uploading, set the product code in `Detect-EISRuntime.ps1` (required) and
 ### EIS Runtime – `Install-EISRuntime.ps1` (User context)
 
 1. Starts a transcript in `%LOCALAPPDATA%\EIS-Intune\Logs` (never fails the install if logging is not possible) and logs the package folder content.
-2. Checks that `EIS-Runtime.msi` and `app.ini` are in the package.
+2. Checks that `EIS-Runtime.msi` is in the package.
 3. Stops the user's `EIS` process.
 4. Installs the MSI per-user: `msiexec /i EIS-Runtime.msi /qn /norestart /l*v EIS-Runtime-msi.log` (no `ALLUSERS`).
-5. Finds the EIS folder (`%LOCALAPPDATA%\Programs\EIS`, `%LOCALAPPDATA%\EIS`, Program Files, or `InstallLocation` in HKCU Uninstall) and copies `app.ini` there. If the user cannot write to it (Program Files), it logs a warning – the EIS Service package copies `app.ini` instead.
+5. Does **not** touch `app.ini` – a standard user cannot write to `C:\Program Files (x86)\EIS`. The EIS Service package (System) copies it.
 6. Exit codes:
 
 | Code | Meaning |
@@ -94,8 +94,6 @@ Before uploading, set the product code in `Detect-EISRuntime.ps1` (required) and
 | 3010 | Success, reboot required (MSI 3010/1641) |
 | 1618 | Another installation in progress – Intune retries |
 | 2 | `EIS-Runtime.msi` not found in the package |
-| 3 | `app.ini` not found in the package |
-| 4 | EIS program folder not found after install |
 | other (e.g. 1603) | MSI error – see `EIS-Runtime-msi.log` |
 | 1 | Any other error – see `EIS-Runtime-Install.log` |
 
@@ -116,7 +114,7 @@ Before uploading, set the product code in `Detect-EISRuntime.ps1` (required) and
    - Startup type **Automatic**, runs as **LocalSystem**
 5. If the service already exists with a different path (e.g. a broken path from the old combined app), corrects its `ImagePath`.
 6. Sets recovery options: restart after 60 s on the 1st, 2nd and later failures, reset the failure counter after 1 day.
-7. If `app.ini` is in the package and EIS is installed under Program Files, copies `app.ini` there (the user-context Runtime install cannot write to Program Files).
+7. Creates `C:\Program Files (x86)\EIS` if it does not exist yet and copies `app.ini` there (fails with exit 1 if `app.ini` is missing in the package). The folder is set by `$EisDir` in the script and `$IniPath` in `Detect-EISService.ps1`.
 8. Starts the service and waits up to 60 s for status **Running**; otherwise exits 1.
 
 Equivalent manual commands (for reference or a quick test on one device, elevated PowerShell):
@@ -131,7 +129,7 @@ Start-Service MuzoJasuEisWindowsService
 
 **Uninstall** (`Uninstall-EISService.ps1`): stops the service, deletes it (`sc.exe delete`), removes `C:\Muzo\Service` and removes `C:\Muzo` if empty.
 
-**Detection** (`Detect-EISService.ps1`): the service exists, its binary path is `C:\Muzo\Service\MuzoJasuEisWindowsService.exe` and the file exists; optionally the file version equals `$ExpectedVersion`.
+**Detection** (`Detect-EISService.ps1`): the service exists, its binary path is `C:\Muzo\Service\MuzoJasuEisWindowsService.exe` and the file exists; `app.ini` exists in `C:\Program Files (x86)\EIS`; optionally the file version equals `$ExpectedVersion`.
 
 ### Test the scripts as SYSTEM before uploading
 
