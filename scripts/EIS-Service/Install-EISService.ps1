@@ -50,6 +50,14 @@ try {
     # Restart automatically on failure (60 s delay, counter reset after 1 day)
     & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 
+    # Copy app.ini to the EIS program folder (only if EIS is under Program Files - System has write access)
+    $iniSrc = Join-Path $Source 'app.ini'
+    $eisDir = @("${env:ProgramFiles(x86)}\EIS", "$env:ProgramW6432\EIS") | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ((Test-Path $iniSrc) -and $eisDir) {
+        Copy-Item -Path $iniSrc -Destination $eisDir -Force
+        Write-Output "app.ini copied to $eisDir"
+    }
+
     # Start and verify
     Start-Service -Name $ServiceName
     (Get-Service -Name $ServiceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
